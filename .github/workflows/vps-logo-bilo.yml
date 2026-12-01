@@ -1,8 +1,7 @@
 name: VPS - Logo de Bilo (lecture seule)
 
-# Lit le nom et le logo de l'école « Bilo » en production et les dépose sur la
-# branche jetable « bilo-identite » (le logo est la marque publique de l'école).
-# Lecture seule côté serveur : ne modifie aucune donnée.
+# Identifie l'école du fondateur (par son numéro) et dépose son nom et son logo
+# sur la branche jetable « bilo-identite ». Lecture seule : ne modifie rien.
 
 on:
   workflow_dispatch:
@@ -25,25 +24,26 @@ jobs:
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_ed25519
-      - name: Extraire et déposer sur la branche bilo-identite
+      - name: Extraire et déposer
         env:
           VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
-          ssh -o ConnectTimeout=20 "$VPS" 'bash -s' > out.txt <<'EOF'
-          set -e
-          q() { sudo docker exec -i supabase-db psql -X -At -U supabase_admin -d postgres -c "$1"; }
-          echo "CONTENEURS:"; sudo docker ps --format '{{.Names}}' | tr '\n' ' '; echo
-          org=$(q "select id from public.organisations where nom ~* 'bil+o' order by created_at limit 1")
-          echo "ORG=[$org]"
-          [ -n "$org" ] || { echo "SANS_ECOLE"; exit 0; }
-          echo "NOM=[$(q "select nom from public.organisations where id='$org'")]"
-          typ=$(q "select type_image from public.images_ecole where organisation_id='$org' and sorte='logo'")
-          echo "TYP=[$typ]"
-          EOF
-          rm -rf depot && git worktree add -f --detach depot
-          cd depot && git checkout --orphan bilo-identite && git rm -rf . >/dev/null 2>&1 || true
-          cp ../out.txt diagnostic.txt
+          set +e
+          dex() { ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i supabase-db psql -X -At -U supabase_admin -d postgres -c \"$1\""; }
+          org=$(dex "select o.id from public.organisations o join public.rattachements r on r.organisation_id=o.id join auth.users u on u.id=r.user_id where u.phone in ('224620335718','620335718') limit 1")
+          org=$(echo "$org" | tr -d '[:space:]')
+          nom=$(dex "select nom from public.organisations where id='$org'")
+          typ=$(dex "select type_image from public.images_ecole where organisation_id='$org' and sorte='logo'")
+          typ=$(echo "$typ" | tr -d '[:space:]')
+          ext=png; [ "$typ" = "image/jpeg" ] && ext=jpg
+          rm -rf depot && git worktree add -f --detach depot && cd depot
+          git checkout --orphan bilo-identite && git rm -rf . >/dev/null 2>&1
+          printf '%s' "$nom" > bilo-nom.txt
+          echo "org=[$org] typ=[$typ]" > bilo-info.txt
+          if [ -n "$typ" ]; then
+            dex "select image from public.images_ecole where organisation_id='$org' and sorte='logo'" | tr -d '[:space:]' | base64 -d > "bilo-logo.$ext"
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Diagnostic identite Bilo" && git push -f origin bilo-identite
-          echo "Diagnostic dedepose"
+          git add -A && git commit -q -m "Identite de l'ecole (nom + logo)" && git push -f origin bilo-identite
+          echo "fait"
