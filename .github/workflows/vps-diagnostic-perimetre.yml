@@ -1,0 +1,74 @@
+name: VPS - Diagnostic du périmètre par cycle (lecture seule)
+
+# Comprendre pourquoi un responsable de cycle voit (ou non) tous les cycles.
+# LECTURE SEULE sur l'essai ET la production. Le journal est public : on n'affiche
+# que des nombres, des noms de rôles et des noms de cycles — aucune donnée personnelle.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/vps-diagnostic-perimetre.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: vps
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Écrire la requête de diagnostic
+        run: |
+          cat > /tmp/diag.sql <<'SQL'
+          \pset pager off
+          \echo '== Perimetre par cycle — diagnostic (aucune ecriture) =='
+          select 'colonne affectations.cycles' as objet,
+            exists(select 1 from information_schema.columns where table_schema='public' and table_name='affectations' and column_name='cycles') as present;
+          select 'colonne rattachements.cycles' as objet,
+            exists(select 1 from information_schema.columns where table_schema='public' and table_name='rattachements' and column_name='cycles') as present;
+          select 'table perimetres' as objet, (to_regclass('public.perimetres') is not null) as present;
+          select exists(select 1 from information_schema.columns where table_schema='public' and table_name='rattachements' and column_name='cycles') as a_cycles \gset
+          \if :a_cycles
+            \echo '-- Affectations (saisie direction) : combien portent des cycles --'
+            select count(*) filter (where cycles is not null) as affectations_avec_cycles,
+                   count(*) filter (where cycles is null)     as affectations_sans_cycles
+            from public.affectations where actif;
+            \echo '-- Rattachements (droits/synchro), hors enseignant, par role --'
+            select r.role,
+                   count(*) filter (where r.cycles is not null) as avec_cycles,
+                   count(*) filter (where r.cycles is null)     as sans_cycles
+            from public.rattachements r where r.actif and r.role <> 'enseignant'
+            group by r.role order by r.role;
+            \echo '-- Cycles portes par des rattachements (noms) --'
+            select coalesce((select array_agg(distinct c order by c)
+                             from public.rattachements, unnest(cycles) c where actif and cycles is not null),
+                            '{}') as cycles_sur_rattachements;
+            \echo '-- FUITE : utilisateurs limites qui gardent AUSSI un rattachement SANS cycles --'
+            select count(*) as utilisateurs_en_fuite from (
+              select user_id from public.rattachements where actif and role <> 'enseignant' and cycles is not null
+              intersect
+              select user_id from public.rattachements where actif and role <> 'enseignant' and cycles is null
+            ) f;
+          \endif
+          \echo '-- Table perimetres : lignes et utilisateurs couverts --'
+          select case when to_regclass('public.perimetres') is null then -1 else (select count(*) from public.perimetres) end as perimetres_lignes,
+                 case when to_regclass('public.perimetres') is null then -1 else (select count(distinct user_id) from public.perimetres) end as perimetres_utilisateurs;
+          \echo '== fin =='
+          SQL
+      - name: Essai (base de démonstration)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i essai-supabase-db psql -X -q -U supabase_admin -d postgres" < /tmp/diag.sql
+      - name: Production
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i supabase-db psql -X -q -U supabase_admin -d postgres" < /tmp/diag.sql
