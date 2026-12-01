@@ -173,6 +173,11 @@ if (etape === 'connexion') {
     await saisir('Code', '123456'); await clic('Valider');
     await pause(9000); await semantique(); await arbre('après connexion');
   });
+  // Si un choix d'espace école s'affiche, l'ouvrir.
+  await etapeSure('espace', async () => {
+    const carte = page.getByText(/Groupe scolaire Les Manguiers/);
+    if (await carte.count()) { await carte.first().click(); await pause(5000); await semantique(); }
+  });
   // Activation du poste (première connexion sur ce profil).
   await etapeSure('poste', async () => {
     await code('2580');

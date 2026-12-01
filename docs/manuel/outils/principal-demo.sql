@@ -8,12 +8,24 @@ begin;
 select o.id as org
   from auth.users u join public.organisations o on o.cree_par = u.id and o.nom = 'Groupe scolaire Les Manguiers'
   where u.phone = :'tel' limit 1 \gset
--- Le compte du principal (créé s'il n'existe pas).
+-- Le compte du principal (créé s'il n'existe pas). GoTrue exige des chaînes vides
+-- (et non NULL) sur ses colonnes de jetons, sinon l'envoi du code échoue.
 insert into auth.users (id, instance_id, aud, role, phone, phone_confirmed_at, created_at, updated_at,
-                        raw_app_meta_data, raw_user_meta_data, is_anonymous)
+                        raw_app_meta_data, raw_user_meta_data, is_sso_user, is_anonymous,
+                        confirmation_token, recovery_token, email_change, email_change_token_new,
+                        email_change_token_current, phone_change, phone_change_token, reauthentication_token)
 select gen_random_uuid(), '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', :'ptel', now(), now(), now(),
-       '{"provider":"phone","providers":["phone"]}'::jsonb, '{}'::jsonb, false
+       '{"provider":"phone","providers":["phone"]}'::jsonb, '{}'::jsonb, false, false,
+       '', '', '', '', '', '', '', ''
 where not exists (select 1 from auth.users where phone = :'ptel');
+-- Répare une ligne héritée d'un essai précédent (jetons NULL → chaîne vide).
+update auth.users set
+  confirmation_token = coalesce(confirmation_token, ''), recovery_token = coalesce(recovery_token, ''),
+  email_change = coalesce(email_change, ''), email_change_token_new = coalesce(email_change_token_new, ''),
+  email_change_token_current = coalesce(email_change_token_current, ''), phone_change = coalesce(phone_change, ''),
+  phone_change_token = coalesce(phone_change_token, ''), reauthentication_token = coalesce(reauthentication_token, ''),
+  phone_confirmed_at = coalesce(phone_confirmed_at, now())
+where phone = :'ptel';
 select id as pu from auth.users where phone = :'ptel' \gset
 -- Sa fiche, reliée à son compte, responsable du collège et du lycée.
 select count(*) > 0 as deja from public.personnel where organisation_id = :'org' and nom_complet = 'Mamadou BARRY' \gset
