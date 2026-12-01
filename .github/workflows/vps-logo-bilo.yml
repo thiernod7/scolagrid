@@ -1,8 +1,7 @@
 name: VPS - Logo de Bilo (lecture seule)
 
-# Lit le nom et le logo de l'école « Bilo » en production et dépose le logo dans
-# ses propres téléchargements, pour préparer son guide. Ne touche à aucune donnée.
-# Renvoie le nom (public) et le logo encodé dans le journal ; ce journal est effacé après lecture.
+# Lit le nom et le logo de l'école « Bilo » en production et les joint comme
+# artefact à télécharger. Lecture seule, ne touche à aucune donnée.
 
 on:
   workflow_dispatch:
@@ -24,22 +23,29 @@ jobs:
       - name: Extraire le nom et le logo
         env:
           VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
         run: |
-          host="$(echo "$VPS_HOST" | tr . -).sslip.io"
-          ssh -o ConnectTimeout=20 "$VPS" 'bash -s' <<'EOF'
+          ssh -o ConnectTimeout=20 "$VPS" 'bash -s' > out.txt <<'EOF'
           set -e
           q() { sudo docker exec -i supabase-db psql -X -At -U supabase_admin -d postgres -c "$1"; }
           org=$(q "select id from public.organisations where nom ilike '%bilo%' order by created_at limit 1")
-          if [ -z "$org" ]; then echo "Aucune ecole Bilo trouvee"; exit 1; fi
-          nom=$(q "select nom from public.organisations where id='$org'")
+          [ -n "$org" ] || { echo "SANS_ECOLE"; exit 0; }
+          q "select nom from public.organisations where id='$org'"
           typ=$(q "select type_image from public.images_ecole where organisation_id='$org' and sorte='logo'")
           ext=png; [ "$typ" = image/jpeg ] && ext=jpg
-          echo "BILO_NOM_DEBUT"; printf '%s\n' "$nom"; echo "BILO_NOM_FIN"
-          echo "BILO_LOGO_EXT=$ext"
-          if [ -z "$typ" ]; then echo "BILO_SANS_LOGO"; else
-            echo "BILO_LOGO_DEBUT"
-            q "select image from public.images_ecole where organisation_id='$org' and sorte='logo'"
-            echo "BILO_LOGO_FIN"
-          fi
+          echo "$ext"
+          [ -n "$typ" ] && q "select image from public.images_ecole where organisation_id='$org' and sorte='logo'" || echo "SANS_LOGO"
           EOF
+          nom=$(sed -n 1p out.txt)
+          ext=$(sed -n 2p out.txt)
+          b64=$(sed -n 3p out.txt)
+          mkdir -p sortie
+          printf '%s' "$nom" > sortie/bilo-nom.txt
+          if [ "$b64" != "SANS_LOGO" ] && [ -n "$b64" ]; then
+            printf '%s' "$b64" | base64 -d > "sortie/bilo-logo.$ext"
+          fi
+          echo "OK (sans afficher le contenu)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bilo-identite
+          path: sortie/
+          retention-days: 1
