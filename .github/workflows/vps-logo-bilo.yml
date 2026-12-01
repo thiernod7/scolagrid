@@ -32,20 +32,18 @@ jobs:
           ssh -o ConnectTimeout=20 "$VPS" 'bash -s' > out.txt <<'EOF'
           set -e
           q() { sudo docker exec -i supabase-db psql -X -At -U supabase_admin -d postgres -c "$1"; }
-          org=$(q "select id from public.organisations where nom ilike '%bilo%' order by created_at limit 1")
+          echo "CONTENEURS:"; sudo docker ps --format '{{.Names}}' | tr '\n' ' '; echo
+          org=$(q "select id from public.organisations where nom ~* 'bil+o' order by created_at limit 1")
+          echo "ORG=[$org]"
           [ -n "$org" ] || { echo "SANS_ECOLE"; exit 0; }
-          q "select nom from public.organisations where id='$org'"
+          echo "NOM=[$(q "select nom from public.organisations where id='$org'")]"
           typ=$(q "select type_image from public.images_ecole where organisation_id='$org' and sorte='logo'")
-          ext=png; [ "$typ" = image/jpeg ] && ext=jpg
-          echo "$ext"
-          [ -n "$typ" ] && q "select image from public.images_ecole where organisation_id='$org' and sorte='logo'" || echo "SANS_LOGO"
+          echo "TYP=[$typ]"
           EOF
-          nom=$(sed -n 1p out.txt); ext=$(sed -n 2p out.txt); b64=$(sed -n 3p out.txt)
-          rm -rf dépôt && git worktree add -f --detach dépôt
-          cd dépôt && git checkout --orphan bilo-identite && git rm -rf . >/dev/null 2>&1 || true
-          printf '%s' "$nom" > bilo-nom.txt
-          if [ "$b64" != "SANS_LOGO" ] && [ -n "$b64" ]; then printf '%s' "$b64" | base64 -d > "bilo-logo.$ext"; fi
+          rm -rf depot && git worktree add -f --detach depot
+          cd depot && git checkout --orphan bilo-identite && git rm -rf . >/dev/null 2>&1 || true
+          cp ../out.txt diagnostic.txt
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A && git commit -q -m "Identité de Bilo (nom + logo) pour le guide" && git push -f origin bilo-identite
-          echo "Déposé sur la branche bilo-identite"
+          git add -A && git commit -q -m "Diagnostic identite Bilo" && git push -f origin bilo-identite
+          echo "Diagnostic dedepose"
