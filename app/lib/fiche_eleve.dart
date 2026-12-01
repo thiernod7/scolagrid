@@ -513,7 +513,7 @@ class _FicheEleveState extends State<FicheEleve> {
   bool _peutModifier = false;
   bool _voitCaisse = false;
 
-  /// Inscrire ou encaisser depuis la fiche (un lecteur ne fait que regarder).
+  /// Encaisser depuis la fiche : un vrai droit de caisse, pas « inscrire ».
   bool _agitCaisse = false;
 
   @override
@@ -538,8 +538,10 @@ class _FicheEleveState extends State<FicheEleve> {
     if (mounted) {
       setState(() {
         _peutModifier = ok;
-        _agitCaisse = caisse || ok;
-        _voitCaisse = caisse || ok || voit;
+        // Encaisser et voir les finances : un droit d'argent, pas « inscrire les élèves ».
+        // (Un responsable de cycle inscrit ses élèves sans voir leur scolarité payée.)
+        _agitCaisse = caisse;
+        _voitCaisse = caisse || voit;
       });
     }
   }
