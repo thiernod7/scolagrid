@@ -72,3 +72,14 @@ jobs:
           VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
           ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i supabase-db psql -X -q -U supabase_admin -d postgres" < /tmp/diag.sql
+      - name: Règles PowerSync réellement chargées (essai + prod)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" 'for c in essai-scolagrid-powersync scolagrid-powersync; do
+            echo "=== $c ===";
+            sudo docker inspect -f "demarre: {{.State.StartedAt}}" "$c" 2>/dev/null || { echo "conteneur absent"; continue; };
+            echo "  flux perimetre present : $(sudo docker exec "$c" sh -c "grep -c \"perimetre:\" /config/sync-config.yaml 2>/dev/null" || echo 0)";
+            echo "  gardes \"cycles IS NULL\" : $(sudo docker exec "$c" sh -c "grep -c \"cycles IS NULL\" /config/sync-config.yaml 2>/dev/null" || echo 0)";
+            echo "  erreurs config (30 min) : $(sudo docker logs --since 30m "$c" 2>&1 | grep -ciE "sync.?rules|sync config|\"level\":\"error\"")";
+          done'
