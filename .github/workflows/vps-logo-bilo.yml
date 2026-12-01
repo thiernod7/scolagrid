@@ -1,0 +1,49 @@
+name: VPS - Logo de Bilo (lecture seule)
+
+# Lit le nom et le logo de l'école « Bilo » en production et dépose le logo dans
+# ses propres téléchargements, pour préparer son guide. Ne touche à aucune donnée.
+# Le journal n'affiche que le nom de l'école (public) et le nom du fichier.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: vps
+  cancel-in-progress: false
+
+jobs:
+  logo:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Extraire le nom et le logo
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          host="$(echo "$VPS_HOST" | tr . -).sslip.io"
+          ssh -o ConnectTimeout=20 "$VPS" 'bash -s' <<'EOF'
+          set -e
+          q() { sudo docker exec -i supabase-db psql -X -At -U supabase_admin -d postgres -c "$1"; }
+          org=$(q "select id from public.organisations where nom ilike '%bilo%' order by created_at limit 1")
+          if [ -z "$org" ]; then echo "Aucune école « Bilo » trouvée"; exit 1; fi
+          nom=$(q "select nom from public.organisations where id='$org'")
+          echo "École : $nom"
+          typ=$(q "select type_image from public.images_ecole where organisation_id='$org' and sorte='logo'")
+          if [ -z "$typ" ]; then echo "Pas de logo enregistré pour cette école"; exit 0; fi
+          ext=png; [ "$typ" = image/jpeg ] && ext=jpg
+          dir=/opt/scolagrid/web/prod/telechargements
+          sudo mkdir -p "$dir"
+          q "select image from public.images_ecole where organisation_id='$org' and sorte='logo'" \
+            | base64 -d | sudo tee "$dir/bilo-logo.$ext" >/dev/null
+          printf '%s' "$nom" | sudo tee "$dir/bilo-nom.txt" >/dev/null
+          sudo chmod a+r "$dir/bilo-logo.$ext" "$dir/bilo-nom.txt"
+          echo "Déposé : /telechargements/bilo-logo.$ext"
+          echo "Déposé : /telechargements/bilo-nom.txt"
+          EOF
+          echo "À récupérer sur https://app.$host/telechargements/bilo-logo.(png|jpg) et bilo-nom.txt"
