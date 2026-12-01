@@ -82,4 +82,8 @@ jobs:
             echo "  flux perimetre present : $(sudo docker exec "$c" sh -c "grep -c \"perimetre:\" /config/sync-config.yaml 2>/dev/null" || echo 0)";
             echo "  gardes \"cycles IS NULL\" : $(sudo docker exec "$c" sh -c "grep -c \"cycles IS NULL\" /config/sync-config.yaml 2>/dev/null" || echo 0)";
             echo "  erreurs config (30 min) : $(sudo docker logs --since 30m "$c" 2>&1 | grep -ciE "sync.?rules|sync config|\"level\":\"error\"")";
+            echo "  codes PSYNC (nombre) :";
+            sudo docker logs --since 30m "$c" 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -8;
+            echo "  extrait du dernier message d erreur (tronque) :";
+            sudo docker logs --since 30m "$c" 2>&1 | grep -iE "\"level\":\"error\"|sync.?rules" | tail -1 | cut -c1-320;
           done'
