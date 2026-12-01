@@ -5,7 +5,8 @@ import fs from 'node:fs';
 
 const [url, etape, dossier = 'captures'] = process.argv.slice(2);
 fs.mkdirSync(dossier, { recursive: true });
-const ctx = await chromium.launchPersistentContext('profil', {
+// Le principal a son propre profil : les autres étapes laissent le fondateur connecté dans « profil ».
+const ctx = await chromium.launchPersistentContext(etape === 'principal' ? 'profil-principal' : 'profil', {
   viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'fr-FR', colorScheme: 'light',
 });
 const page = ctx.pages()[0] ?? (await ctx.newPage());
@@ -153,6 +154,63 @@ if (etape === 'connexion') {
   await etapeSure('m-parametres', async () => {
     await plus('Paramètres'); await photo('m15-parametres');
     await page.getByText('Frais', { exact: false }).first().click(); await pause(3000); await semantique(); await photo('m16-frais');
+  });
+} else if (etape === 'principal') {
+  // La vue d'un RESPONSABLE DE CYCLE (le « principal » du collège/lycée), sur la démo.
+  // Compte de test 620000002 (code fixe 123456) ; connexion complète (profil vierge).
+  const attendre = (texte, ms = 12000) => page.getByText(texte, { exact: false }).first().waitFor({ timeout: ms }).then(() => true, () => false);
+  const menuGauche = async (nom) => {
+    // La barre du principal est plus courte : on clique l'entrée par son texte, pas par position.
+    const b = page.getByText(nom, { exact: true });
+    if (await b.count()) await b.first().click(); else await clic(nom);
+    await pause(3000); await semantique();
+  };
+  await etapeSure('connexion', async () => {
+    await arbre('démarrage');
+    await clic('Me connecter'); await pause(1500); await semantique();
+    await saisir('Téléphone', '620000002'); await clic('Recevoir le code');
+    await pause(3000); await semantique();
+    await saisir('Code', '123456'); await clic('Valider');
+    await pause(9000); await semantique(); await arbre('après connexion');
+  });
+  // Activation du poste (première connexion sur ce profil).
+  await etapeSure('poste', async () => {
+    await code('2580');
+    if (await attendre('Activer ce poste', 12000)) {
+      await clic('Activer ce poste'); await pause(2500); await semantique();
+      await saisir('Code PIN (4 à 6 chiffres)', '2580');
+      await saisir('Confirmer le code PIN', '2580');
+      await page.getByRole('button', { name: 'Activer ce poste' }).last().click();
+      await pause(5000); await semantique();
+      const compris = page.getByRole('button', { name: 'Compris' });
+      if (await compris.count()) { await compris.first().click(); await pause(2000); await semantique(); }
+    }
+    await pause(6000); await semantique(); // laisser la synchro descendre ses classes
+    await arbre('accueil principal'); await photo('p00-accueil');
+  });
+  // Ses élèves : seulement ceux du collège et du lycée (7ème, 10ème).
+  await etapeSure('eleves', async () => {
+    await menuGauche('Élèves'); await attendre('ème', 15000); await arbre('élèves principal'); await photo('p01-eleves');
+    // Ouvrir une fiche : le premier nom de la liste.
+    const nom = page.getByText(/^(DIALLO|BAH|BARRY|SOW|CAMARA|SYLLA|CONDÉ|KEITA|TOURÉ|SOUMAH|BANGOURA|KOUROUMA)\b/);
+    if (await nom.count()) await nom.first().click(); else await page.mouse.click(360, 254);
+    await pause(3500); await semantique(); await arbre('fiche principal'); await photo('p02-fiche-dossier');
+    // L'onglet Finances est présent mais verrouillé pour lui.
+    const fin = page.getByRole('tab', { name: 'Finances' });
+    if (await fin.count()) { await fin.first().click(); await pause(2000); await semantique(); await photo('p03-fiche-finances-verrou'); }
+    const fermer = page.getByRole('button', { name: /^(Retour|Fermer)$/ });
+    if (await fermer.count()) await fermer.last().click(); else await page.keyboard.press('Escape');
+    await pause(1500); await semantique();
+  });
+  // Saisie des notes : il saisit dans ses classes.
+  await etapeSure('notes', async () => {
+    await menuGauche('Saisie des notes'); await pause(3000); await semantique(); await arbre('notes principal'); await photo('p04-saisie-notes');
+  });
+  // Calendrier / Programme de la classe, s'il y a accès.
+  await etapeSure('calendrier', async () => {
+    await menuGauche('Calendrier'); await pause(3000); await semantique(); await photo('p05-calendrier');
+    const programme = page.getByRole('button', { name: /Programme de la classe/ });
+    if (await programme.count()) { await programme.first().click(); await pause(3500); await semantique(); await photo('p06-programme-classe'); }
   });
 } else {
   // Barre latérale (PC 1440 × 900) : positions fixes.

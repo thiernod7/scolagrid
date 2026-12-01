@@ -81,6 +81,17 @@ jobs:
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
         run: node captures.mjs "https://app-essai.$(echo "$VPS_HOST" | tr . -).sslip.io" mobile ../../verifications/captures/telephone
+      - name: Principal fictif (responsable de cycle)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i essai-supabase-db psql -X -q -U supabase_admin -d postgres -v tel=224620000009" \
+            < docs/manuel/outils/principal-demo.sql
+      - name: Captures de la vue du principal
+        working-directory: docs/manuel/outils
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: node captures.mjs "https://app-essai.$(echo "$VPS_HOST" | tr . -).sslip.io" principal ../../verifications/captures/principal
       - name: Ranger les captures
         run: |
           git config user.name "github-actions[bot]"
