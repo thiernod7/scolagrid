@@ -93,10 +93,11 @@ jobs:
         run: |
           ssh -o ConnectTimeout=20 "$VPS" 'for c in essai-scolagrid-powersync-storage scolagrid-powersync-storage; do
             echo "=== $c ===";
-            sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select table_name from information_schema.tables where table_name ilike '"'"'%sync_rules%'"'"';" 2>/dev/null | while read tbl; do
-              [ -z "$tbl" ] && continue;
-              echo "  colonnes de $tbl : $(sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select string_agg(column_name, '"'"', '"'"') from information_schema.columns where table_name='"'"'$tbl'"'"';" 2>/dev/null)";
-              echo "  lignes (id, state) de $tbl :";
-              sudo docker exec -i "$c" psql -X -U powersync -d powersync_storage -c "select id, state from public.$tbl order by id;" 2>&1 | sed "s/^/    /" | head -20;
-            done;
+            sch=$(sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select table_schema from information_schema.tables where table_name='"'"'sync_rules'"'"' limit 1;" 2>/dev/null);
+            echo "  schema des regles : ${sch:-introuvable}";
+            [ -z "$sch" ] && continue;
+            echo "  regles (id, state, snapshot_done) :";
+            sudo docker exec -i "$c" psql -X -U powersync -d powersync_storage -c "select id, state, snapshot_done from \"$sch\".sync_rules order by id;" 2>&1 | sed "s/^/    /" | head -20;
+            echo "  derniere erreur fatale (tronquee) :";
+            sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select id||'"'"' : '"'"'||left(coalesce(last_fatal_error,'"'"'(aucune)'"'"'),200) from \"$sch\".sync_rules order by id;" 2>&1 | sed "s/^/    /" | head -20;
           done'
