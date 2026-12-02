@@ -98,4 +98,14 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/verifications/captures
           git commit -qm "Vérification : captures d'écran de l'essai (école de démonstration)" || exit 0
-          git pull -q --rebase origin "$GITHUB_REF_NAME" && git push -q origin "HEAD:$GITHUB_REF_NAME"
+          # Pousse même si la branche a avancé : on rebase nos captures sur la pointe
+          # distante (nos captures l'emportent), avec quelques essais.
+          for i in 1 2 3 4; do
+            git fetch -q origin "$GITHUB_REF_NAME" || true
+            git reset -q --soft "origin/$GITHUB_REF_NAME"
+            git add docs/verifications/captures
+            git commit -qm "Vérification : captures d'écran de l'essai (école de démonstration)" || break
+            git push -q origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            sleep 5
+          done
+          echo "push des captures impossible après plusieurs essais"; exit 1
