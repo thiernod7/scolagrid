@@ -1,8 +1,8 @@
-name: VPS - Redémarrer PowerSync (essai)
+name: VPS - Redémarrer PowerSync (prod)
 
 # Après un correctif de DROITS (ex. migration 051), PowerSync doit être redémarré
 # pour relancer le déploiement des règles de synchro : l'installeur ne le redémarre
-# que si la CONFIG change, pas sur un simple changement de base. Essai uniquement.
+# que si la CONFIG change, pas sur un simple changement de base.
 
 on:
   push:
@@ -24,18 +24,15 @@ jobs:
           echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
           echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_ed25519
-      - name: Redémarrer PowerSync (essai) puis vérifier
+      - name: Redémarrer PowerSync (prod) puis vérifier
         env:
           VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
         run: |
           ssh -o ConnectTimeout=20 "$VPS" '
-            c=essai-scolagrid-powersync
+            c=scolagrid-powersync
             echo "redemarrage de $c ...";
             sudo docker restart "$c" >/dev/null && echo "redemarre";
-            sleep 45;
-            echo "erreurs permission denied (depuis le redemarrage) : $(sudo docker logs --since 50s "$c" 2>&1 | grep -ciE "permission denied for table")";
-            echo "codes PSYNC (50 s) :";
-            sudo docker logs --since 50s "$c" 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -6;
-            echo "indices de bon fonctionnement (50 s) :";
-            sudo docker logs --since 50s "$c" 2>&1 | grep -ciE "replicating|snapshot|initial replication|keepalive|checkpoint";
+            sleep 60;
+            echo "erreurs permission denied (60 s) : $(sudo docker logs --since 65s "$c" 2>&1 | grep -ciE "permission denied for table")";
+            echo "codes PSYNC (60 s) : $(sudo docker logs --since 65s "$c" 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -3 | tr "\n" " ")";
           '
