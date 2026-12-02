@@ -96,8 +96,7 @@ jobs:
             sch=$(sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select table_schema from information_schema.tables where table_name='"'"'sync_rules'"'"' limit 1;" 2>/dev/null);
             echo "  schema des regles : ${sch:-introuvable}";
             [ -z "$sch" ] && continue;
-            echo "  regles (id, state, snapshot_done) :";
-            sudo docker exec -i "$c" psql -X -U powersync -d powersync_storage -c "select id, state, snapshot_done from \"$sch\".sync_rules order by id;" 2>&1 | sed "s/^/    /" | head -20;
-            echo "  derniere erreur fatale (tronquee) :";
-            sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select id||'"'"' : '"'"'||left(coalesce(last_fatal_error,'"'"'(aucune)'"'"'),200) from \"$sch\".sync_rules order by id;" 2>&1 | sed "s/^/    /" | head -20;
+            echo "  nombre de versions ACTIVE : $(sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select count(*) from \"$sch\".sync_rules where state='"'"'ACTIVE'"'"';" 2>/dev/null)";
+            echo "  8 versions les plus recentes (id, state, snapshot_done, keepalive) :";
+            sudo docker exec -i "$c" psql -X -U powersync -d powersync_storage -c "select id, state, snapshot_done, last_keepalive_ts, left(coalesce(last_fatal_error,'"'"'-'"'"'),60) as erreur from \"$sch\".sync_rules order by id desc limit 8;" 2>&1 | sed "s/^/    /" | head -16;
           done'
