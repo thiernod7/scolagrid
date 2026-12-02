@@ -1,0 +1,71 @@
+name: VPS - Diagnostic des évaluations (lecture seule)
+
+# Pourquoi des périodes d'évaluation créées disparaissent après reconnexion ?
+# LECTURE SEULE, essai + production. Journal public : nombres, noms de contraintes
+# et préfixes d'identifiants seulement — aucune donnée personnelle.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/vps-diagnostic-evaluations.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: diag-evaluations
+  cancel-in-progress: false
+
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Requête
+        run: |
+          cat > /tmp/diag.sql <<'SQL'
+          \pset pager off
+          \echo '-- Par ecole (prefixe d identifiant) : evaluations en base --'
+          select left(o.id::text, 8) as ecole,
+                 (select count(*) from public.periodes_evaluation p where p.organisation_id = o.id) as periodes,
+                 (select count(*) from public.sessions_evaluation s where s.organisation_id = o.id) as sessions,
+                 (select count(*) from public.types_evaluation t where t.organisation_id = o.id) as types,
+                 (select count(*) from public.evaluations e where e.organisation_id = o.id) as epreuves,
+                 (select count(*) from public.annees_scolaires a where a.organisation_id = o.id) as annees
+          from public.organisations o order by 1;
+          \echo '-- Periodes par ecole, annee et cycle (combien d ordres) --'
+          select left(p.organisation_id::text, 8) as ecole, left(p.annee_id::text, 8) as annee, p.cycle,
+                 count(*) as periodes, min(p.created_at)::date as creee_le, max(p.created_at)::date as derniere
+          from public.periodes_evaluation p group by 1, 2, 3 order by 1, 2, 3;
+          \echo '-- Rattachements fondateur/direction : lecture des notes --'
+          select left(r.organisation_id::text, 8) as ecole, r.role, r.actif, r.lit_notes, r.cycles is null as toute_ecole
+          from public.rattachements r where r.role in ('fondateur', 'directeur', 'responsable_cycle') order by 1, 2;
+          SQL
+      - name: Essai et production (base)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          for db in essai-supabase-db supabase-db; do
+            echo "=================== $db ==================="
+            ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i $db psql -X -q -U supabase_admin -d postgres" < /tmp/diag.sql
+          done
+      - name: Refus du serveur sur les évaluations (7 jours, noms de contraintes seulement)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" 'for db in essai-supabase-db supabase-db; do
+            echo "=== $db ===";
+            sudo docker logs --since 168h "$db" 2>&1 | grep -E "ERROR" | grep -iE "periodes_evaluation|sessions_evaluation|types_evaluation" \
+              | sed -E "s/.*ERROR: +//; s/Failing.*//; s/DETAIL.*//" | cut -c1-150 | sort | uniq -c | sort -rn | head -12;
+          done'
+      - name: Règles PowerSync actives contiennent-elles les évaluations ?
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" 'for c in essai-scolagrid-powersync-storage scolagrid-powersync-storage; do
+            echo "=== $c ===";
+            sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select id, state, (length(content) - length(replace(content, '"'"'periodes_evaluation'"'"', '"'"''"'"'))) / 19 as mentions_periodes, (length(content) - length(replace(content, '"'"'cycles IS NULL'"'"', '"'"''"'"'))) / 14 as gardes_cycles from powersync.sync_rules where state in ('"'"'ACTIVE'"'"', '"'"'PROCESSING'"'"') order by id;" 2>&1;
+          done'
