@@ -87,3 +87,16 @@ jobs:
             echo "  extrait du dernier message d erreur (tronque) :";
             sudo docker logs --since 30m "$c" 2>&1 | grep -iE "\"level\":\"error\"|sync.?rules" | tail -1 | cut -c1-320;
           done'
+      - name: État des règles dans le stockage PowerSync (essai + prod)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" 'for c in essai-scolagrid-powersync-storage scolagrid-powersync-storage; do
+            echo "=== $c ===";
+            sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select table_name from information_schema.tables where table_name ilike '"'"'%sync_rules%'"'"';" 2>/dev/null | while read tbl; do
+              [ -z "$tbl" ] && continue;
+              echo "  colonnes de $tbl : $(sudo docker exec -i "$c" psql -X -A -t -U powersync -d powersync_storage -c "select string_agg(column_name, '"'"', '"'"') from information_schema.columns where table_name='"'"'$tbl'"'"';" 2>/dev/null)";
+              echo "  lignes (id, state) de $tbl :";
+              sudo docker exec -i "$c" psql -X -U powersync -d powersync_storage -c "select id, state from public.$tbl order by id;" 2>&1 | sed "s/^/    /" | head -20;
+            done;
+          done'
