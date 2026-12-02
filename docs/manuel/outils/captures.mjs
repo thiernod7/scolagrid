@@ -446,3 +446,4 @@ if (etape === 'connexion') {
 }
 await ctx.close();
 // vérification de la caisse (0.9.8) et du menu Dépenses (0.9.9)
+// recapture après correctif du périmètre par cycle (migration 051)
