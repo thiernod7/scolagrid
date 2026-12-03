@@ -1,0 +1,58 @@
+name: VPS - Relevé des matières et évaluations de Bilo (lecture seule)
+
+# Relevé avant de remplir le calendrier des évaluations de novembre (production).
+# LECTURE SEULE. Journal public : noms de niveaux, classes et matières, dates et
+# nombres — aucune donnée d'élève ni de personne.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/vps-lecture-bilo-evaluations.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: diag-evaluations
+  cancel-in-progress: false
+
+jobs:
+  releve:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Relevé (production)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i supabase-db psql -X -q -U supabase_admin -d postgres -v org=ed00e47c-ad06-4803-a4d0-22134f270783" <<'SQL'
+          \pset pager off
+          \echo '-- Niveaux et classes (nombre d inscrits) --'
+          select n.cycle, n.ordre, n.nom as niveau, c.nom as classe,
+                 (select count(*) from public.inscriptions i where i.classe_id = c.id) as inscrits
+          from public.niveaux n left join public.classes c on c.niveau_id = n.id
+          where n.organisation_id = :'org' and n.cycle in ('college', 'lycee')
+          order by n.ordre, c.nom;
+          \echo '-- Matieres par niveau (college, lycee) --'
+          select n.nom as niveau, string_agg(m.nom || ' (' || m.coefficient || ')', ', ' order by m.nom) as matieres, count(m.id) as nb
+          from public.niveaux n left join public.matieres m on m.niveau_id = n.id
+          where n.organisation_id = :'org' and n.cycle in ('college', 'lycee')
+          group by n.ordre, n.nom order by n.ordre;
+          \echo '-- Periodes --'
+          select cycle, ordre, libelle, debut, fin, statut from public.periodes_evaluation
+          where organisation_id = :'org' and cycle in ('college', 'lycee') order by cycle, ordre;
+          \echo '-- Sessions (college, lycee) --'
+          select p.cycle, s.libelle, s.debut, s.fin, t.libelle as type, s.statut,
+                 (select count(*) from public.evaluations e where e.session_id = s.id) as epreuves
+          from public.sessions_evaluation s join public.periodes_evaluation p on p.id = s.periode_id
+          join public.types_evaluation t on t.id = s.type_id
+          where s.organisation_id = :'org' and p.cycle in ('college', 'lycee') order by p.cycle, s.debut;
+          \echo '-- Types --'
+          select libelle, poids, compte, unique_par_periode, actif from public.types_evaluation where organisation_id = :'org';
+          \echo '-- Enseignants par classe (nombre) et epreuves existantes --'
+          select (select count(*) from public.enseignements where organisation_id = :'org') as enseignements,
+                 (select count(*) from public.evaluations where organisation_id = :'org') as epreuves;
+          SQL
