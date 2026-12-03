@@ -105,7 +105,7 @@ class _CarnetNotesState extends State<_CarnetNotes> {
                ORDER BY ev.date_evaluation, ev.created_at''',
             parametres: [_classe['id'], _periode['id'], matiere['matiere_id'], widget.session?['id'], widget.session?['id']],
             builder: (context, epreuves) => Requete(
-              '''SELECT e.id, e.nom, e.prenoms, e.matricule, e.photo_maj FROM inscriptions i JOIN eleves e ON e.id = i.eleve_id
+              '''SELECT e.id, e.nom, e.prenoms, e.matricule, (SELECT p.updated_at FROM photos_eleves p WHERE p.eleve_id = e.id) AS photo_maj FROM inscriptions i JOIN eleves e ON e.id = i.eleve_id
                  WHERE i.classe_id = ? AND i.statut NOT IN ('annule', 'exclu', 'transfert_sortant') ORDER BY e.nom, e.prenoms''',
               parametres: [_classe['id']],
               builder: (context, eleves) => Requete(
@@ -772,7 +772,7 @@ class _SaisiePaveScreenState extends State<_SaisiePaveScreen> {
           if (l.isEmpty) return const Scaffold(body: Center(child: Text('Épreuve introuvable.')));
           final ev = l.first;
           return Requete(
-            '''SELECT e.id, e.nom, e.prenoms, e.matricule, e.photo_maj, n.valeur, n.etat, n.acquis
+            '''SELECT e.id, e.nom, e.prenoms, e.matricule, (SELECT p.updated_at FROM photos_eleves p WHERE p.eleve_id = e.id) AS photo_maj, n.valeur, n.etat, n.acquis
                FROM inscriptions i JOIN eleves e ON e.id = i.eleve_id
                LEFT JOIN notes n ON n.eleve_id = e.id AND n.evaluation_id = ?
                WHERE i.classe_id = ? AND i.statut NOT IN ('annule', 'exclu', 'transfert_sortant')

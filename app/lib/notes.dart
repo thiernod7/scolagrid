@@ -861,7 +861,7 @@ class _SaisieNotesScreenState extends State<_SaisieNotesScreen> {
               ],
             ),
             body: Requete(
-              '''SELECT e.id, e.nom, e.prenoms, e.matricule, e.photo_maj, n.valeur, n.etat, n.acquis
+              '''SELECT e.id, e.nom, e.prenoms, e.matricule, (SELECT p.updated_at FROM photos_eleves p WHERE p.eleve_id = e.id) AS photo_maj, n.valeur, n.etat, n.acquis
                  FROM inscriptions i JOIN eleves e ON e.id = i.eleve_id
                  LEFT JOIN notes n ON n.eleve_id = e.id AND n.evaluation_id = ?
                  WHERE i.classe_id = ? AND i.statut NOT IN ('annule', 'exclu', 'transfert_sortant')
