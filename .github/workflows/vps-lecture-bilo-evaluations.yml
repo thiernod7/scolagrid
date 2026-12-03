@@ -6,6 +6,7 @@ name: VPS - Relevé des matières et évaluations de Bilo (lecture seule)
 
 on:
   push:
+    branches: [claude/busy-pasteur-c0okj2]
     paths:
       - ".github/workflows/vps-lecture-bilo-evaluations.yml"
   workflow_dispatch:

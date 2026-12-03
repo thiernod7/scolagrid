@@ -10,6 +10,7 @@ name: VPS - Bilo - matières et calendrier des évaluations de novembre (product
 
 on:
   push:
+    branches: [claude/busy-pasteur-c0okj2]
     paths:
       - ".github/workflows/vps-bilo-calendrier-novembre.yml"
 

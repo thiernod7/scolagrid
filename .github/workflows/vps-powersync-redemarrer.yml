@@ -6,6 +6,7 @@ name: VPS - Redémarrer PowerSync (prod)
 
 on:
   push:
+    branches: [claude/busy-pasteur-c0okj2]
     paths:
       - ".github/workflows/vps-powersync-redemarrer.yml"
   workflow_dispatch:

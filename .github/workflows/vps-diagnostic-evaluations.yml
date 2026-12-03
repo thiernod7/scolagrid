@@ -6,6 +6,7 @@ name: VPS - Diagnostic des évaluations (lecture seule)
 
 on:
   push:
+    branches: [claude/busy-pasteur-c0okj2]
     paths:
       - ".github/workflows/vps-diagnostic-evaluations.yml"
   workflow_dispatch:
