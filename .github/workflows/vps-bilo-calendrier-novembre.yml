@@ -1,0 +1,115 @@
+name: VPS - Bilo - matières et calendrier des évaluations de novembre (production)
+
+# Demandé et validé par le fondateur (avis d'information de novembre 2026).
+#  - Physique-Chimie séparée en Physique et Chimie (coefficients partagés) ;
+#  - lycée : Histoire-Géographie séparée en Histoire et Géographie, ajout de
+#    Géologie et Économie (coef 1) ; Français conservé ;
+#  - 58 épreuves dans la session « Évaluation de novembre », aux dates de l'avis.
+# Une seule transaction, rejouable sans doublon : tout ou rien.
+# Journal public : noms de classes et de matières, dates et nombres seulement.
+
+on:
+  push:
+    paths:
+      - ".github/workflows/vps-bilo-calendrier-novembre.yml"
+
+concurrency:
+  group: diag-evaluations
+  cancel-in-progress: false
+
+jobs:
+  ecrire:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Préparer la connexion SSH
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.VPS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          echo "${{ secrets.VPS_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+      - name: Matières et épreuves (production)
+        env:
+          VPS: ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o ConnectTimeout=20 "$VPS" "sudo docker exec -i supabase-db psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres -v org=ed00e47c-ad06-4803-a4d0-22134f270783" <<'SQL'
+          \pset pager off
+          begin;
+
+          -- 1. Matières : séparer, renommer, ajouter (sans doublon).
+          create temp table cible (cycle text, ancien text, nom text, coef numeric) on commit drop;
+          insert into cible values
+            ('college', 'Physique-Chimie', 'Physique', 1), ('college', null, 'Chimie', 1),
+            ('lycee', 'Physique-Chimie', 'Physique', 2), ('lycee', null, 'Chimie', 1),
+            ('lycee', 'Histoire-Géographie', 'Histoire', 1), ('lycee', null, 'Géographie', 1),
+            ('lycee', null, 'Géologie', 1), ('lycee', null, 'Économie', 1);
+
+          update public.matieres m set nom = c.nom, coefficient = c.coef, updated_at = now()
+          from public.niveaux n, cible c
+          where m.organisation_id = :'org' and n.id = m.niveau_id and n.cycle = c.cycle
+            and c.ancien is not null and m.nom = c.ancien
+            and not exists (select 1 from public.matieres x where x.niveau_id = m.niveau_id and x.nom = c.nom);
+
+          insert into public.matieres (organisation_id, niveau_id, nom, coefficient)
+          select :'org', n.id, c.nom, c.coef
+          from public.niveaux n join cible c on c.cycle = n.cycle
+          where n.organisation_id = :'org' and c.ancien is null
+            and exists (select 1 from public.classes k where k.niveau_id = n.id)
+            and not exists (select 1 from public.matieres x where x.niveau_id = n.id and x.nom = c.nom);
+
+          -- 2. Épreuves de novembre (avis d'information).
+          create temp table avis (cycle text, jour date, matiere text) on commit drop;
+          insert into avis values
+            ('college', '2026-11-20', 'Français'), ('college', '2026-11-20', 'Mathématiques'),
+            ('college', '2026-11-20', 'Éducation civique et morale'),
+            ('college', '2026-11-21', 'Physique'), ('college', '2026-11-21', 'Géographie'),
+            ('college', '2026-11-25', 'Chimie'), ('college', '2026-11-25', 'Histoire'),
+            ('college', '2026-11-30', 'Anglais'), ('college', '2026-11-30', 'Biologie'),
+            ('college', '2026-11-30', 'Éducation physique et sportive'),
+            ('lycee', '2026-11-20', 'Chimie'), ('lycee', '2026-11-20', 'Anglais'),
+            ('lycee', '2026-11-21', 'Géologie'), ('lycee', '2026-11-21', 'Mathématiques'),
+            ('lycee', '2026-11-25', 'Physique'), ('lycee', '2026-11-25', 'Éducation physique et sportive'),
+            ('lycee', '2026-11-25', 'Biologie'),
+            ('lycee', '2026-11-30', 'Philosophie'), ('lycee', '2026-11-30', 'Économie');
+
+          -- Toute matière de l'avis doit exister dans chaque niveau concerné.
+          do $$ declare manque text; begin
+            select string_agg(distinct n.nom || ' : ' || a.matiere, ', ') into manque
+            from public.niveaux n join avis a on a.cycle = n.cycle
+            where n.organisation_id = 'ed00e47c-ad06-4803-a4d0-22134f270783'
+              and exists (select 1 from public.classes k where k.niveau_id = n.id)
+              and not exists (select 1 from public.matieres m where m.niveau_id = n.id and m.nom = a.matiere);
+            if manque is not null then raise exception 'Matières introuvables : %', manque; end if;
+          end $$;
+
+          insert into public.evaluations (organisation_id, periode_id, session_id, type_id, classe_id, matiere_id, date_evaluation)
+          select :'org', s.periode_id, s.id, s.type_id, k.id, m.id, a.jour
+          from public.sessions_evaluation s
+          join public.periodes_evaluation p on p.id = s.periode_id
+          join public.classes k on k.organisation_id = s.organisation_id and k.annee_id = p.annee_id
+          join public.niveaux n on n.id = k.niveau_id and n.cycle = p.cycle
+          join avis a on a.cycle = n.cycle
+          join public.matieres m on m.niveau_id = n.id and m.nom = a.matiere
+          where s.organisation_id = :'org' and s.libelle = 'Évaluation de novembre'
+            and not exists (select 1 from public.evaluations e where e.session_id = s.id and e.classe_id = k.id and e.matiere_id = m.id);
+
+          -- Contrôle : 4 classes x 10 + 2 classes x 9 = 58, sinon rien n'est enregistré.
+          do $$ declare nb int; begin
+            select count(*) into nb from public.evaluations e join public.sessions_evaluation s on s.id = e.session_id
+            where s.organisation_id = 'ed00e47c-ad06-4803-a4d0-22134f270783' and s.libelle = 'Évaluation de novembre';
+            if nb <> 58 then raise exception 'Attendu 58 épreuves, trouvé % : annulé', nb; end if;
+          end $$;
+
+          commit;
+
+          \echo '-- Matieres apres correction --'
+          select n.nom as niveau, string_agg(m.nom || ' (' || m.coefficient || ')', ', ' order by m.nom) as matieres, count(*) as nb
+          from public.niveaux n join public.matieres m on m.niveau_id = n.id
+          where n.organisation_id = :'org' and n.cycle in ('college', 'lycee') group by n.ordre, n.nom order by n.ordre;
+          \echo '-- Calendrier de novembre --'
+          select k.nom as classe, to_char(e.date_evaluation, 'DD/MM') as jour,
+                 string_agg(m.nom, ', ' order by m.nom) as matieres
+          from public.evaluations e join public.sessions_evaluation s on s.id = e.session_id
+          join public.classes k on k.id = e.classe_id join public.matieres m on m.id = e.matiere_id
+          where s.organisation_id = :'org' and s.libelle = 'Évaluation de novembre'
+          group by k.nom, e.date_evaluation order by k.nom, e.date_evaluation;
+          SQL
