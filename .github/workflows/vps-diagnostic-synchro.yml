@@ -30,6 +30,13 @@ jobs:
         run: |
           ssh -o ConnectTimeout=20 "$VPS" 'bash -s' <<'EOF'
           masquer() { sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g; s/[0-9]{8,}/<n>/g; s/([0-9]{1,3}\.){3}[0-9]{1,3}/<ip>/g; s/"(user_id|sub|email|phone|token)":"[^"]*"/"\1":"<x>"/g' | cut -c1-220; }
+          for P in essai- ""; do
+            echo "=== ${P:-production} : règles et erreurs depuis le démarrage ==="
+            sudo docker exec ${P}scolagrid-powersync-storage psql -X -A -U powersync -d powersync_storage -c "select id, state, snapshot_done, left(coalesce(last_fatal_error,''),120) as erreur from powersync.sync_rules where state in ('ACTIVE','PROCESSING') order by id;"
+            sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} ${P}scolagrid-powersync)" ${P}scolagrid-powersync 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c
+            echo "synchronisations réussies : $(sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} ${P}scolagrid-powersync)" ${P}scolagrid-powersync 2>&1 | grep -c checkpoint_complete)"
+            sudo docker exec ${P}supabase-db psql -X -A -U supabase_admin -d postgres -c "select (select count(*) from public.eleves) as eleves, (select count(*) from public.eleves where classes = '[]') as eleves_sans_classe, (select count(*) from public.eleves e where e.classes <> scolagrid.classes_eleve(e.id)) as eleves_faux, (select count(*) from public.notes where classe_id is null) as notes_sans_classe;" 2>&1 | tail -3
+          done
           echo "=== Conteneurs ==="
           sudo docker ps -a --format '{{.Names}} | {{.Status}}' | grep -iE "powersync|supabase-db|kong|auth|rest|caddy|nginx|traefik" | grep -v '^essai'
           echo "=== Disque et mémoire ==="
