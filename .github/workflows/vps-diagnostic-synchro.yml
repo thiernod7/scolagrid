@@ -40,8 +40,10 @@ jobs:
           sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -15
           echo "=== Journal PowerSync 6 h : erreurs et avertissements (groupés) ==="
           sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep -iE "error|warn|fatal|timeout|exceed|memory" | masquer | sed -E 's/^[^ ]*Z //; s/"timestamp":"[^"]*"//' | sort | uniq -c | sort -rn | head -25
-          echo "=== Journal PowerSync : 30 dernières lignes ==="
-          sudo docker logs --tail 30 scolagrid-powersync 2>&1 | masquer
+          echo "=== Détail de l'erreur S2305 (dernière occurrence) ==="
+          sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep "Invoked parameter queries" | tail -1 | sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' | sed 's/\\n/\n/g' | cut -c1-300 | head -40
+          echo "=== Comptes limités à des cycles : classes et élèves de leur périmètre ==="
+          sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select left(p.organisation_id::text,8) as ecole, left(p.user_id::text,8) as compte, count(*) as classes, bool_or(p.familles) as familles, bool_or(p.notes) as notes, (select count(*) from public.inscriptions i where i.classe_id in (select classe_id from public.perimetres q where q.user_id = p.user_id)) as inscrits, (select count(*) from public.evaluations e where e.classe_id in (select classe_id from public.perimetres q where q.user_id = p.user_id)) as epreuves from public.perimetres p group by 1, 2, p.user_id order by 1;"
           echo "=== Connexions de synchronisation (6 h, par heure) ==="
           sudo docker logs --since 6h --timestamps scolagrid-powersync 2>&1 | grep -iE "sync stream|stream_sync|Sync stream|/sync/stream" | cut -c1-13 | sort | uniq -c | tail -8
           echo "=== Réplication base -> PowerSync ==="
