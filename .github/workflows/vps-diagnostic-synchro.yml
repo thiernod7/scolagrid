@@ -48,6 +48,11 @@ jobs:
           sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" --timestamps scolagrid-powersync 2>&1 | grep -iE "sync stream|stream_sync|Sync stream|/sync/stream" | cut -c1-16 | sort | uniq -c | tail -8
           echo "=== Synchronisations réussies depuis le démarrage ==="
           sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" scolagrid-powersync 2>&1 | grep -c "checkpoint_complete" || true
+          echo "=== Bilo : photos par classe (nombres seulement) ==="
+          sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select n.cycle, k.nom as classe, count(*) as inscrits, count(ph.id) as avec_photo, count(*) filter (where ph.id is not null and length(ph.image) < 1000) as photo_suspecte, max(ph.updated_at)::date as derniere_photo from public.inscriptions i join public.classes k on k.id = i.classe_id join public.niveaux n on n.id = k.niveau_id left join public.photos_eleves ph on ph.eleve_id = i.eleve_id where i.organisation_id = 'ed00e47c-ad06-4803-a4d0-22134f270783' and i.statut not in ('annule', 'exclu', 'transfert_sortant') group by n.ordre, n.cycle, k.nom order by n.ordre;"
+          echo "=== Bilo : photos sans inscription active, et photos par jour d'ajout ==="
+          sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select count(*) as photos_total, count(*) filter (where not exists (select 1 from public.inscriptions i where i.eleve_id = ph.eleve_id and i.statut not in ('annule', 'exclu', 'transfert_sortant'))) as sans_inscription_active from public.photos_eleves ph where ph.organisation_id = 'ed00e47c-ad06-4803-a4d0-22134f270783';"
+          sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select created_at::date as jour, count(*) from public.photos_eleves where organisation_id = 'ed00e47c-ad06-4803-a4d0-22134f270783' group by 1 order by 1;"
           echo "=== Réplication base -> PowerSync ==="
           sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) as retard from pg_replication_slots;" 2>&1 | masquer
           echo "=== Volume des tables les plus synchronisées ==="
