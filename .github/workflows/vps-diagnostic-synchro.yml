@@ -36,16 +36,18 @@ jobs:
           df -h / | tail -1; free -m | head -2
           echo "=== Règles PowerSync (stockage) ==="
           sudo docker exec scolagrid-powersync-storage psql -X -A -U powersync -d powersync_storage -c "select id, state, snapshot_done, left(coalesce(last_fatal_error,''),160) as erreur, last_keepalive_ts, last_checkpoint_ts from powersync.sync_rules order by id desc limit 5;" 2>&1 | masquer
-          echo "=== Journal PowerSync 6 h : codes PSYNC ==="
-          sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -15
-          echo "=== Journal PowerSync 6 h : erreurs et avertissements (groupés) ==="
-          sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep -iE "error|warn|fatal|timeout|exceed|memory" | masquer | sed -E 's/^[^ ]*Z //; s/"timestamp":"[^"]*"//' | sort | uniq -c | sort -rn | head -25
+          echo "=== Journal PowerSync depuis son démarrage : codes PSYNC ==="
+          sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" scolagrid-powersync 2>&1 | grep -oE "PSYNC_[A-Z0-9]+" | sort | uniq -c | sort -rn | head -15
+          echo "=== Journal PowerSync depuis son démarrage : erreurs et avertissements (groupés) ==="
+          sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" scolagrid-powersync 2>&1 | grep -iE "error|warn|fatal|timeout|exceed|memory" | masquer | sed -E 's/^[^ ]*Z //; s/"timestamp":"[^"]*"//' | sort | uniq -c | sort -rn | head -25
           echo "=== Détail de l'erreur S2305 (dernière occurrence) ==="
-          sudo docker logs --since 6h scolagrid-powersync 2>&1 | grep "Invoked parameter queries" | tail -1 | sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' | sed 's/\\n/\n/g' | cut -c1-300 | head -40
+          sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" scolagrid-powersync 2>&1 | grep "Invoked parameter queries" | tail -1 | sed -E 's/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/<id>/g' | sed 's/\\n/\n/g' | cut -c1-300 | head -40
           echo "=== Comptes limités à des cycles : classes et élèves de leur périmètre ==="
           sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select left(p.organisation_id::text,8) as ecole, left(p.user_id::text,8) as compte, count(*) as classes, bool_or(p.familles) as familles, bool_or(p.notes) as notes, (select count(*) from public.inscriptions i where i.classe_id in (select classe_id from public.perimetres q where q.user_id = p.user_id)) as inscrits, (select count(*) from public.evaluations e where e.classe_id in (select classe_id from public.perimetres q where q.user_id = p.user_id)) as epreuves from public.perimetres p group by 1, 2, p.user_id order by 1;"
           echo "=== Connexions de synchronisation (6 h, par heure) ==="
-          sudo docker logs --since 6h --timestamps scolagrid-powersync 2>&1 | grep -iE "sync stream|stream_sync|Sync stream|/sync/stream" | cut -c1-13 | sort | uniq -c | tail -8
+          sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" --timestamps scolagrid-powersync 2>&1 | grep -iE "sync stream|stream_sync|Sync stream|/sync/stream" | cut -c1-16 | sort | uniq -c | tail -8
+          echo "=== Synchronisations réussies depuis le démarrage ==="
+          sudo docker logs --since "$(sudo docker inspect -f {{.State.StartedAt}} scolagrid-powersync)" scolagrid-powersync 2>&1 | grep -c "checkpoint_complete" || true
           echo "=== Réplication base -> PowerSync ==="
           sudo docker exec supabase-db psql -X -A -U supabase_admin -d postgres -c "select slot_name, active, pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn)) as retard from pg_replication_slots;" 2>&1 | masquer
           echo "=== Volume des tables les plus synchronisées ==="
