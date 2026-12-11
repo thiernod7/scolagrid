@@ -14,6 +14,15 @@ storage:
 
 port: 8080
 
+# Limites par connexion. Un compte limité à des cycles (principal, directeur du
+# primaire) reçoit ses élèves un par un : un paquet par élève et par sorte de
+# données (fiche, photo, historique, parents, appréciations…) et un par épreuve.
+# La limite par défaut (1000) bloquait la synchronisation dès ~180 élèves.
+api:
+  parameters:
+    max_parameter_query_results: 10000
+    max_buckets_per_connection: 10000
+
 sync_config:
   path: /config/sync-config.yaml
 
