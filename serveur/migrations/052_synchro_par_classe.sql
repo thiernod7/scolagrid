@@ -39,10 +39,16 @@ $$;
 revoke all on function scolagrid.classes_eleve(uuid), scolagrid.classes_contact(uuid) from public;
 
 -- À l'écriture d'une ligne : ses classes sont calculées par le serveur (jamais par l'app).
+create or replace function scolagrid.portee_fiche() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  new.classes := scolagrid.classes_eleve(new.id);
+  return new;
+end $$;
 create or replace function scolagrid.portee_eleve() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
-  new.classes := scolagrid.classes_eleve(case when tg_table_name = 'eleves' then new.id else new.eleve_id end);
+  new.classes := scolagrid.classes_eleve(new.eleve_id);
   return new;
 end $$;
 create or replace function scolagrid.portee_contact() returns trigger
@@ -58,10 +64,10 @@ begin
   new.service := coalesce(new.service, '');
   return new;
 end $$;
-revoke all on function scolagrid.portee_eleve(), scolagrid.portee_contact(), scolagrid.portee_note() from public;
+revoke all on function scolagrid.portee_fiche(), scolagrid.portee_eleve(), scolagrid.portee_contact(), scolagrid.portee_note() from public;
 
 -- « zz_ » : après les contrôles existants (ordre alphabétique des déclencheurs).
-create trigger zz_portee before insert or update on public.eleves for each row execute function scolagrid.portee_eleve();
+create trigger zz_portee before insert or update on public.eleves for each row execute function scolagrid.portee_fiche();
 create trigger zz_portee before insert or update on public.photos_eleves for each row execute function scolagrid.portee_eleve();
 create trigger zz_portee before insert or update on public.historique_eleves for each row execute function scolagrid.portee_eleve();
 create trigger zz_portee before insert or update on public.impressions_documents for each row execute function scolagrid.portee_eleve();
