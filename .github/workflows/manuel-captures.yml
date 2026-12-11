@@ -7,6 +7,7 @@ name: Manuel - captures d'écran (essai)
 
 on:
   push:
+    branches: [claude/busy-pasteur-c0okj2]
     paths:
       - ".github/workflows/manuel-captures.yml"
       - "docs/manuel/outils/**"
